@@ -1,0 +1,20 @@
+{
+  "name": "secureotp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SecureOTP — Production-quality OTP authentication and 2FA platform (MERN)",
+  "scripts": {
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"lime,violet\" \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
+    "test": "npm test --prefix server",
+    "lint": "npm run lint --prefix server && npm run lint --prefix client",
+    "format": "prettier --write \"**/*.{js,jsx,json,css,md}\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "prettier": "^3.4.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

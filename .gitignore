@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Environment
+.env
+.env.local
+server/.env
+server/.env.local
+client/.env
+client/.env.local
+
+# Builds
+client/dist/
+dist/
+build/
+
+# Logs & coverage
+*.log
+npm-debug.log*
+coverage/
+server/coverage/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
