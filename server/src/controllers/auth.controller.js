@@ -54,9 +54,10 @@ const registerWithPassword = asyncHandler(async (req, res) => {
       isEmailVerified: false,
     });
   } else {
-    user.name = name.trim();
-    user.passwordHash = passwordHash;
-    await user.save();
+    await User.updateById(user.id, {
+      name: name.trim(),
+      passwordHash,
+    });
   }
 
   const otpResult = await createAndSendOtp({
@@ -80,7 +81,7 @@ const loginWithPassword = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
   const normalizedEmail = email.trim().toLowerCase();
 
-  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
+  const user = await User.findOne({ email: normalizedEmail });
   if (!user || !user.passwordHash) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
@@ -134,7 +135,7 @@ const resetPassword = asyncHandler(async (req, res) => {
   const { email, otp, newPassword } = req.body;
   const normalizedEmail = await verifyResetOtp({ identifier: email, otp });
 
-  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash +refreshTokens');
+  const user = await User.findOne({ email: normalizedEmail });
   if (!user) {
     throw new AppError('Unable to reset password for this account', 400, 'RESET_FAILED');
   }
@@ -143,10 +144,12 @@ const resetPassword = asyncHandler(async (req, res) => {
   }
 
   const rounds = env.NODE_ENV === 'test' ? 6 : 10;
-  user.passwordHash = await bcrypt.hash(newPassword, rounds);
-  user.isEmailVerified = true;
-  user.refreshTokens = []; // Revoke active sessions on password reset
-  await user.save();
+  const passwordHash = await bcrypt.hash(newPassword, rounds);
+  await User.updateById(user.id, {
+    passwordHash,
+    isEmailVerified: true,
+    refreshTokens: [], // Revoke active sessions on password reset
+  });
 
   res.status(200).json({
     success: true,
@@ -192,20 +195,11 @@ const verifyOtp = asyncHandler(async (req, res) => {
   const refreshToken = signRefreshToken(user);
   const tokenHash = hashToken(refreshToken);
 
-  await User.findByIdAndUpdate(user._id, {
-    $push: {
-      refreshTokens: {
-        $each: [
-          {
-            tokenHash,
-            device,
-            ip,
-            expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
-          },
-        ],
-        $slice: -10, // Keep up to 10 most recent active sessions
-      },
-    },
+  await User.pushRefreshToken(user.id, {
+    tokenHash,
+    device,
+    ip,
+    expiresAt: new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
   });
 
   setRefreshCookie(res, refreshToken);
@@ -235,7 +229,7 @@ const refreshSession = asyncHandler(async (req, res) => {
   }
 
   const incomingHash = hashToken(incomingToken);
-  const user = await User.findById(decoded.sub).select('+refreshTokens');
+  const user = await User.findById(decoded.sub);
 
   if (!user || user.isBlocked) {
     clearRefreshCookie(res);
@@ -244,7 +238,7 @@ const refreshSession = asyncHandler(async (req, res) => {
 
   const now = new Date();
   const matchingSession = user.refreshTokens.find(
-    (s) => s.tokenHash === incomingHash && s.expiresAt > now
+    (s) => s.tokenHash === incomingHash && new Date(s.expiresAt) > now
   );
 
   if (!matchingSession) {
@@ -257,17 +251,19 @@ const refreshSession = asyncHandler(async (req, res) => {
   const newRefreshToken = signRefreshToken(user);
   const newHash = hashToken(newRefreshToken);
 
-  user.refreshTokens = user.refreshTokens
-    .filter((s) => s.tokenHash !== incomingHash && s.expiresAt > now)
+  const nextRefreshTokens = user.refreshTokens
+    .filter((s) => s.tokenHash !== incomingHash && new Date(s.expiresAt) > now)
     .concat([
       {
+        id: require('crypto').randomUUID(),
         tokenHash: newHash,
         device,
         ip,
-        expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+        createdAt: now.toISOString(),
+        expiresAt: new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
       },
     ]);
-  await user.save();
+  await User.updateById(user.id, { refreshTokens: nextRefreshTokens });
 
   const accessToken = signAccessToken(user);
   setRefreshCookie(res, newRefreshToken);
@@ -285,10 +281,7 @@ const logout = asyncHandler(async (req, res) => {
   const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME];
   if (incomingToken) {
     const incomingHash = hashToken(incomingToken);
-    await User.updateOne(
-      { 'refreshTokens.tokenHash': incomingHash },
-      { $pull: { refreshTokens: { tokenHash: incomingHash } } }
-    );
+    await User.pullRefreshToken(incomingHash);
   }
   clearRefreshCookie(res);
   res.status(200).json({

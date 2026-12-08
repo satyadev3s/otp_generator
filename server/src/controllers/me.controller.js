@@ -23,10 +23,7 @@ const getMe = asyncHandler(async (req, res) => {
 });
 
 const getLoginHistory = asyncHandler(async (req, res) => {
-  const logs = await LoginLog.find({ user: req.user._id })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .lean();
+  const logs = await LoginLog.findByUser(req.user.id, 50);
 
   res.status(200).json({
     success: true,
@@ -35,12 +32,12 @@ const getLoginHistory = asyncHandler(async (req, res) => {
 });
 
 const getSessions = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id).select('+refreshTokens').lean();
+  const user = await User.findById(req.user.id);
   const now = new Date();
   const sessions = (user?.refreshTokens || [])
     .filter((s) => new Date(s.expiresAt) > now)
     .map((s) => ({
-      id: s._id.toString(),
+      id: (s.id || s._id || '').toString(),
       device: s.device,
       ip: s.ip,
       createdAt: s.createdAt,

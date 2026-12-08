@@ -1,6 +1,6 @@
 const express = require('express');
-const mongoose = require('mongoose');
 const AppError = require('../utils/AppError');
+const { isDbConnected } = require('../config/db');
 const healthRoutes = require('./health.routes');
 const authRoutes = require('./auth.routes');
 const meRoutes = require('./me.routes');
@@ -8,10 +8,10 @@ const meRoutes = require('./me.routes');
 const router = express.Router();
 
 function requireDbConnection(_req, _res, next) {
-  if (mongoose.connection.readyState !== 1) {
+  if (!isDbConnected()) {
     return next(
       new AppError(
-        'Database is not connected. Please start MongoDB or check server logs.',
+        'Database is not connected. Please configure DATABASE_URL or check server logs.',
         503,
         'DATABASE_UNAVAILABLE'
       )

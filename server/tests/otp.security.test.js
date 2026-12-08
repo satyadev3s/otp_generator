@@ -1,38 +1,40 @@
 process.env.NODE_ENV = 'test';
-process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/secureotp_test';
+process.env.DATABASE_URL = 'postgresql://localhost:5432/secureotp_test';
 process.env.JWT_ACCESS_SECRET = 'test_access_secret_key_32_characters_long';
 process.env.JWT_REFRESH_SECRET = 'test_refresh_secret_key_32_characters_long';
 process.env.TOTP_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-const mongoose = require('mongoose');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { newDb } = require('pg-mem');
 
+const { setPool, ensureSchema } = require('../src/config/db');
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Otp = require('../src/models/Otp');
 const LoginLog = require('../src/models/LoginLog');
 
-let mongoServer;
+let pgPool;
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
-  await mongoose.connect(mongoServer.getUri());
+  const mem = newDb();
+  const { Pool } = mem.adapters.createPg();
+  pgPool = new Pool();
+  setPool(pgPool, true);
+  await ensureSchema(pgPool);
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  if (mongoServer) {
-    await mongoServer.stop();
+  if (pgPool) {
+    await pgPool.end();
   }
 });
 
 beforeEach(async () => {
-  await User.deleteMany({});
-  await Otp.deleteMany({});
-  await LoginLog.deleteMany({});
+  await LoginLog.deleteMany();
+  await Otp.deleteMany();
+  await User.deleteMany();
 });
 
 describe('OTP Security Requirements', () => {
@@ -213,7 +215,7 @@ describe('OTP Security Requirements', () => {
     expect(resetRes.body.success).toBe(true);
 
     // Verify sessions were revoked and new password works on /login
-    const updatedUser = await User.findOne({ email }).select('+refreshTokens');
+    const updatedUser = await User.findOne({ email });
     expect(updatedUser.refreshTokens).toHaveLength(0);
 
     const oldLogin = await request(app)

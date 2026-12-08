@@ -27,12 +27,11 @@ async function createAndSendOtp({ identifier, channel = 'email', purpose = 'logi
   const now = new Date();
 
   // Enforce 30-second resend cooldown on the server
-  const recentOtp = await Otp.findOne({
+  const recentOtp = await Otp.findLatestActive({
     identifier: normalized,
     purpose,
-    verified: false,
-    expiresAt: { $gt: now },
-  }).sort({ createdAt: -1 });
+    now,
+  });
 
   if (recentOtp && recentOtp.lastSentAt) {
     const elapsedMs = now.getTime() - recentOtp.lastSentAt.getTime();
@@ -48,10 +47,11 @@ async function createAndSendOtp({ identifier, channel = 'email', purpose = 'logi
   }
 
   // Invalidate any previous active OTPs for this identifier + purpose
-  await Otp.updateMany(
-    { identifier: normalized, purpose, verified: false },
-    { $set: { expiresAt: new Date(now.getTime() - 1000) } }
-  );
+  await Otp.invalidateActive({
+    identifier: normalized,
+    purpose,
+    expiredAt: new Date(now.getTime() - 1000),
+  });
 
   const otp = generateNumericOtp();
   const otpHash = await bcrypt.hash(otp, BCRYPT_ROUNDS);
@@ -102,10 +102,10 @@ async function verifyOtpCode({
   const method = channel === 'email' ? 'email-otp' : 'sms-otp';
 
   // Find latest OTP for identifier + purpose
-  const record = await Otp.findOne({
+  const record = await Otp.findLatest({
     identifier: normalized,
     purpose,
-  }).sort({ createdAt: -1 });
+  });
 
   const userQuery = channel === 'email' ? { email: normalized } : { phone: normalized };
   const existingUser = await User.findOne(userQuery);
@@ -149,13 +149,13 @@ async function verifyOtpCode({
   const isMatch = await bcrypt.compare(otp, record.otpHash);
 
   if (!isMatch) {
-    record.attempts += 1;
-    const exhausted = record.attempts >= MAX_ATTEMPTS;
-    if (exhausted) {
-      // Invalidate immediately on 5th wrong attempt
-      record.expiresAt = new Date(now.getTime() - 1000);
-    }
-    await record.save();
+    const nextAttempts = record.attempts + 1;
+    const exhausted = nextAttempts >= MAX_ATTEMPTS;
+    const nextExpiresAt = exhausted ? new Date(now.getTime() - 1000) : record.expiresAt;
+    await Otp.updateById(record.id, {
+      attempts: nextAttempts,
+      expiresAt: nextExpiresAt,
+    });
     await logAttempt('failed', exhausted ? 'OTP_MAX_ATTEMPTS' : 'OTP_MISMATCH');
 
     if (exhausted) {
@@ -167,16 +167,15 @@ async function verifyOtpCode({
     }
 
     throw new AppError(
-      `Invalid verification code. ${MAX_ATTEMPTS - record.attempts} attempt(s) remaining.`,
+      `Invalid verification code. ${MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`,
       400,
       'OTP_INVALID',
-      { attemptsRemaining: MAX_ATTEMPTS - record.attempts }
+      { attemptsRemaining: MAX_ATTEMPTS - nextAttempts }
     );
   }
 
   // Mark OTP as verified (single-use)
-  record.verified = true;
-  await record.save();
+  await Otp.updateById(record.id, { verified: true });
 
   // Passwordless user provisioning or lookup
   let user = existingUser;
@@ -187,20 +186,18 @@ async function verifyOtpCode({
     });
   } else {
     if (user.isBlocked) {
-      await logAttempt('failed', 'USER_BLOCKED', user._id);
+      await logAttempt('failed', 'USER_BLOCKED', user.id);
       throw new AppError('Account is suspended. Contact support.', 403, 'USER_BLOCKED');
     }
-    let changed = false;
+    const updates = {};
     if (name && !user.name) {
-      user.name = name.trim();
-      changed = true;
+      updates.name = name.trim();
     }
     if (channel === 'email' && !user.isEmailVerified) {
-      user.isEmailVerified = true;
-      changed = true;
+      updates.isEmailVerified = true;
     }
-    if (changed) {
-      await user.save();
+    if (Object.keys(updates).length > 0) {
+      user = await User.updateById(user.id, updates);
     }
   }
 
@@ -212,10 +209,10 @@ async function verifyResetOtp({ identifier, otp }) {
   const normalized = normalizeIdentifier(identifier, 'email');
   const now = new Date();
 
-  const record = await Otp.findOne({
+  const record = await Otp.findLatest({
     identifier: normalized,
     purpose: 'reset',
-  }).sort({ createdAt: -1 });
+  });
 
   if (!record) {
     throw new AppError('Invalid or expired verification code', 400, 'OTP_INVALID');
@@ -236,12 +233,13 @@ async function verifyResetOtp({ identifier, otp }) {
 
   const isMatch = await bcrypt.compare(otp, record.otpHash);
   if (!isMatch) {
-    record.attempts += 1;
-    const exhausted = record.attempts >= MAX_ATTEMPTS;
-    if (exhausted) {
-      record.expiresAt = new Date(now.getTime() - 1000);
-    }
-    await record.save();
+    const nextAttempts = record.attempts + 1;
+    const exhausted = nextAttempts >= MAX_ATTEMPTS;
+    const nextExpiresAt = exhausted ? new Date(now.getTime() - 1000) : record.expiresAt;
+    await Otp.updateById(record.id, {
+      attempts: nextAttempts,
+      expiresAt: nextExpiresAt,
+    });
 
     if (exhausted) {
       throw new AppError(
@@ -251,15 +249,14 @@ async function verifyResetOtp({ identifier, otp }) {
       );
     }
     throw new AppError(
-      `Invalid verification code. ${MAX_ATTEMPTS - record.attempts} attempt(s) remaining.`,
+      `Invalid verification code. ${MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`,
       400,
       'OTP_INVALID',
-      { attemptsRemaining: MAX_ATTEMPTS - record.attempts }
+      { attemptsRemaining: MAX_ATTEMPTS - nextAttempts }
     );
   }
 
-  record.verified = true;
-  await record.save();
+  await Otp.updateById(record.id, { verified: true });
   return normalized;
 }
 
