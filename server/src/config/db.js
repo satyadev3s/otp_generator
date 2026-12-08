@@ -9,16 +9,23 @@ let memoryServer = null;
  * falls back to an in-memory MongoDB instance so OTP flows work out-of-the-box.
  */
 async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+
   try {
     mongoose.set('strictQuery', true);
     const conn = await mongoose.connect(env.MONGODB_URI, {
-      serverSelectionTimeoutMS: 3000,
+      serverSelectionTimeoutMS: 5000,
     });
     console.log(`✅ MongoDB connected: ${conn.connection.host}`);
     return conn;
   } catch (err) {
     console.error(`❌ MongoDB connection failed: ${err.message}`);
     if (env.NODE_ENV === 'production') {
+      if (process.env.VERCEL) {
+        throw err;
+      }
       process.exit(1);
     }
 
