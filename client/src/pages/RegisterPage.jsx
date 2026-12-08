@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { api } from '../lib/api';
+import { api, getApiErrorMessage } from '../lib/api';
 import { useAuthStore } from '../stores/useAuthStore';
 
 export function RegisterPage() {
@@ -57,10 +57,7 @@ export function RegisterPage() {
       toast.success('Verification code sent to your email');
       navigate('/verify');
     } catch (err) {
-      const msg =
-        err.response?.data?.error?.details?.[0]?.message ||
-        err.response?.data?.error?.message ||
-        'Unable to create account. Please try again.';
+      const msg = getApiErrorMessage(err, 'Unable to create account. Please try again.');
       setErrorMsg(msg);
       toast.error(msg);
     } finally {

@@ -13,6 +13,34 @@ export function getAccessToken() {
   return accessToken;
 }
 
+export function getApiErrorMessage(err, fallback) {
+  const detailsMsg = err?.response?.data?.error?.details?.[0]?.message;
+  if (detailsMsg) return detailsMsg;
+
+  const apiMsg = err?.response?.data?.error?.message || err?.response?.data?.message;
+  if (apiMsg) return apiMsg;
+
+  if (err?.code === 'ECONNABORTED') {
+    return 'Request timed out. The server or email service took too long to respond.';
+  }
+
+  if (!err?.response) {
+    const isRemoteHost =
+      typeof window !== 'undefined' &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (isRemoteHost && /localhost|127\.0\.0\.1/.test(clientEnv.VITE_API_URL)) {
+      return 'VITE_API_URL is not configured for production (still pointing to localhost).';
+    }
+    return 'Cannot reach the server. Check VITE_API_URL, CORS (CLIENT_URL), and server status.';
+  }
+
+  if (err.response.status >= 500) {
+    return `Server error (${err.response.status}). Check your Vercel server logs and environment variables.`;
+  }
+
+  return fallback;
+}
+
 export const api = axios.create({
   baseURL: clientEnv.VITE_API_URL,
   withCredentials: true,
