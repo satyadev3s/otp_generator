@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { api } from '../lib/api';
+import { api, getApiErrorMessage } from '../lib/api';
 import { useAuthStore } from '../stores/useAuthStore';
 
 export function LoginPage() {
@@ -48,10 +48,7 @@ export function LoginPage() {
       toast.success('Password verified! Enter the OTP sent to your email.');
       navigate('/verify');
     } catch (err) {
-      const msg =
-        err.response?.data?.error?.details?.[0]?.message ||
-        err.response?.data?.error?.message ||
-        'Invalid email or password.';
+      const msg = getApiErrorMessage(err, 'Invalid email or password.');
       setErrorMsg(msg);
       toast.error(msg);
     } finally {

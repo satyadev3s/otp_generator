@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Mail, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { api } from '../lib/api';
+import { api, getApiErrorMessage } from '../lib/api';
 import { useAuthStore } from '../stores/useAuthStore';
 import { OtpInput } from '../components/OtpInput';
 
@@ -60,9 +60,7 @@ export function VerifyPage() {
       }, 600);
     } catch (err) {
       setStatus('error');
-      const msg =
-        err.response?.data?.error?.message ||
-        'Invalid or expired code. Please try again.';
+      const msg = getApiErrorMessage(err, 'Invalid or expired code. Please try again.');
       setErrorMsg(msg);
       toast.error(msg);
     }
@@ -88,7 +86,7 @@ export function VerifyPage() {
       setStatus('idle');
       toast.success('New verification code sent');
     } catch (err) {
-      const msg = err.response?.data?.error?.message || 'Please wait before resending.';
+      const msg = getApiErrorMessage(err, 'Please wait before resending.');
       setErrorMsg(msg);
       toast.error(msg);
     }
